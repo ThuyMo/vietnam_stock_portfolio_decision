@@ -1,0 +1,48 @@
+{
+  "data_mode": "reference_snapshot",
+  "source": "local_macro_file",
+  "as_of": "2026-06-12",
+  "items": [
+    {
+      "title": "Bối cảnh vĩ mô cần theo dõi: tăng trưởng, lạm phát, lãi suất và tỷ giá",
+      "sentiment": "Neutral",
+      "impact": "Dữ liệu tham chiếu dùng để buộc agent cân nhắc vĩ mô; nên cập nhật tự động từ GSO/SBV/World Bank khi chạy production.",
+      "source": "local_macro_file"
+    }
+  ],
+  "indicators": [
+    {
+      "code": "GDP_GROWTH",
+      "label": "Tăng trưởng GDP",
+      "value": null,
+      "unit": "% YoY",
+      "period": null,
+      "source": "Cập nhật từ GSO hoặc World Bank"
+    },
+    {
+      "code": "CPI",
+      "label": "Lạm phát CPI",
+      "value": null,
+      "unit": "% YoY",
+      "period": null,
+      "source": "Cập nhật từ GSO hoặc World Bank"
+    },
+    {
+      "code": "POLICY_RATE",
+      "label": "Lãi suất điều hành/liên ngân hàng",
+      "value": null,
+      "unit": "%",
+      "period": null,
+      "source": "Cập nhật từ SBV"
+    },
+    {
+      "code": "USDVND",
+      "label": "Tỷ giá USD/VND",
+      "value": null,
+      "unit": "VND/USD",
+      "period": null,
+      "source": "Cập nhật từ SBV hoặc World Bank"
+    }
+  ],
+  "note": "Fallback local chỉ giữ schema và bối cảnh; World Bank API hoặc nguồn vĩ mô thật sẽ được ưu tiên nếu gọi được."
+}

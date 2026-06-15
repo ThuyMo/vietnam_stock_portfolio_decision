@@ -9,6 +9,7 @@ import math
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
 
@@ -72,6 +73,16 @@ def sentiment_label(sentiment: str) -> str:
     }.get(sentiment, sentiment)
 
 
+def score_from_sentiment(sentiment: str | None) -> int:
+    return {
+        "Very Positive": 90,
+        "Positive": 72,
+        "Neutral": 50,
+        "Negative": 30,
+        "Very Negative": 10,
+    }.get(sentiment or "Neutral", 50)
+
+
 def action_from_score(total_score: float) -> str:
     if total_score >= 80:
         return "BUY"
@@ -110,6 +121,35 @@ def data_gap(label: str, payload: object, default_note: str) -> str | None:
     return None
 
 
+def prune_for_llm(value: object) -> object | None:
+    """Remove missing/unavailable payloads before sending data to the LLM."""
+    if isinstance(value, dict):
+        if value.get("data_mode") in {"unavailable", "missing", "provider_error"}:
+            return None
+        cleaned = {}
+        for key, item in value.items():
+            if key in {
+                "note",
+                "error",
+                "external_api_url",
+                "provider",
+                "checked_at",
+                "simulated",
+                "vnstock_source",
+            }:
+                continue
+            pruned = prune_for_llm(item)
+            if pruned is not None:
+                cleaned[key] = pruned
+        return cleaned or None
+    if isinstance(value, list):
+        cleaned_items = [item for item in (prune_for_llm(item) for item in value) if item is not None]
+        return cleaned_items or None
+    if is_missing_value(value):
+        return None
+    return value
+
+
 def collect_data_quality(result: dict) -> dict:
     gaps = []
     market = result.get("market", {})
@@ -130,7 +170,7 @@ def collect_data_quality(result: dict) -> dict:
     return {
         "missing_or_unavailable": gaps,
         "note": (
-            "Các mục thiếu dữ liệu sẽ không được dùng làm tín hiệu định lượng; Qwen chỉ được phép nêu là dữ liệu chưa sẵn có."
+            "Các mục thiếu dữ liệu sẽ không được dùng làm tín hiệu định lượng; AI chỉ được phép nêu là dữ liệu chưa sẵn có."
             if gaps
             else "Các nhóm dữ liệu chính đều có payload từ provider."
         ),
@@ -140,10 +180,9 @@ def collect_data_quality(result: dict) -> dict:
 def compact_for_llm(result: dict) -> dict:
     """Build a minimal payload for the LLM reasoning call.
 
-    Qwen3 on VNG Cloud MaaS is a thinking model: it uses tokens for internal
-    reasoning before generating output. Sending a large JSON causes the thinking
-    to exceed the token budget so 'content' never gets populated. Keep only the
-    fields that directly drive the causal signals.
+    Some thinking models use tokens for internal reasoning before generating
+    output. Sending a large JSON can exhaust the token budget before 'content'
+    is populated. Keep only the fields that directly drive causal signals.
     """
     stock = result.get("stock", {})
     news = result.get("news", {})
@@ -157,9 +196,13 @@ def compact_for_llm(result: dict) -> dict:
     candidate = stock.get("candidate") or {}
     fundamentals = stock.get("fundamentals", {}) or {}
     sentiment = news.get("sentiment", {}) if isinstance(news.get("sentiment"), dict) else {}
-    gaps = result.get("data_quality", {}).get("missing_or_unavailable", [])
+    liquidity = prune_for_llm(overview.get("liquidity"))
+    foreign_flow = prune_for_llm(market.get("foreign"))
+    macro = prune_for_llm(news.get("macro", {}))
+    fundamentals_payload = prune_for_llm(fundamentals)
+    quote_payload = prune_for_llm(stock.get("quote", {}))
 
-    return {
+    payload = {
         "symbol": result.get("symbol"),
         "action": trade_plan.get("action"),
         "scores": {
@@ -174,16 +217,20 @@ def compact_for_llm(result: dict) -> dict:
             "regime": overview.get("market_regime"),
             "market_score_hint": overview.get("market_score_hint"),
             "vnindex_change_pct": vnindex.get("change_pct"),
+            "liquidity": liquidity,
+            "foreign_flow": foreign_flow,
         },
-        "quote": {
-            "price": stock.get("quote", {}).get("price"),
-            "change_pct": stock.get("quote", {}).get("change_pct"),
-        },
+        "quote": quote_payload,
         "volume_ratio": candidate.get("volume_ratio_vs_csv_average"),
         "trend_pct": candidate.get("trend_pct_from_first_row"),
-        "fundamentals": {k: fundamentals.get(k) for k in ("pe", "pb", "roe_pct", "revenue_growth_pct", "profit_growth_pct")},
+        "fundamentals": (
+            {k: fundamentals_payload.get(k) for k in ("pe", "pb", "roe_pct", "revenue_growth_pct", "profit_growth_pct") if k in fundamentals_payload}
+            if isinstance(fundamentals_payload, dict)
+            else None
+        ),
         "news_sentiment": sentiment.get("label") or sentiment.get("classification"),
         "news_score": scores.get("news_score"),
+        "macro": macro,
         "headlines": [item.get("title") for item in company_items[:2] if item.get("title")],
         "trade": {
             "entry": trade_plan.get("entry"),
@@ -201,12 +248,13 @@ def compact_for_llm(result: dict) -> dict:
         },
         "risks_identified": result.get("risks", []),
     }
+    return prune_for_llm(payload) or {}
 
 
 def parse_llm_json(text: str) -> dict | None:
     """Extract a valid JSON object containing a 'summary' key.
 
-    Thinking models (e.g. Qwen3 on VNG Cloud MaaS) place the final JSON at the
+    Thinking models may place the final JSON at the
     end of a long reasoning trace. Simple first-'{' / last-'}' extraction grabs
     the wrong range. Instead, find the last occurrence of '"summary"' in the text
     and walk outward to locate the enclosing '{ ... }' block.
@@ -265,10 +313,10 @@ def _is_vietnamese(text: str) -> bool:
 
 
 def parse_from_thinking(text: str) -> dict | None:
-    """Extract structured output from a Qwen3 thinking trace.
+    """Extract structured output from a thinking trace.
 
     Thinking models write analysis in the reasoning field but exhaust tokens
-    before generating the final JSON block. Qwen3 drafts content in two passes:
+    before generating the final JSON block. Some models draft content in two passes:
     an English planning pass ("Needs to state X"), then a Vietnamese refined
     pass ("*Signal N:* Tỷ lệ → Cho thấy → Ảnh hưởng"). We extract from the
     refined Vietnamese pass only.
@@ -385,7 +433,6 @@ def fallback_commentary(result: dict, model: str | None, reason: str, enabled: b
     scores = result.get("scores", {})
     quote = result.get("stock", {}).get("quote", {})
     candidate = result.get("stock", {}).get("candidate") or {}
-    gaps = result.get("data_quality", {}).get("missing_or_unavailable", [])
     action = trade_plan.get("action_label") or action_label(trade_plan.get("action", "NO TRADE"))
     total_score = scores.get("total_score", "N/A")
     rr = trade_plan.get("risk_reward", "N/A")
@@ -404,11 +451,9 @@ def fallback_commentary(result: dict, model: str | None, reason: str, enabled: b
         insights.append(f"Khối lượng {vol}x trung bình → {vol_note}.")
     if not buy_gate and gate_notes:
         insights.append(f"Cổng BUY chưa mở: {'; '.join(gate_notes)}")
-    if gaps:
-        insights.append(f"Thiếu dữ liệu ảnh hưởng độ tin cậy: {gaps[0].split(':')[0] if ':' in gaps[0] else gaps[0]}.")
     return {
         "enabled": enabled,
-        "source": "qwen_empty_fallback" if enabled else "fallback",
+        "source": "llm_empty_fallback" if enabled else "fallback",
         "model": model,
         "summary": verdict,
         "signals": insights,
@@ -417,21 +462,111 @@ def fallback_commentary(result: dict, model: str | None, reason: str, enabled: b
     }
 
 
+def list_llm_models(base_url: str, api_key: str) -> list[str]:
+    request = Request(
+        f"{base_url}/models",
+        headers={"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
+        method="GET",
+    )
+    with urlopen(request, timeout=float(os.environ.get("LLM_TIMEOUT", "90"))) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    raw_models = payload.get("data", payload) if isinstance(payload, dict) else payload
+    models = []
+    if isinstance(raw_models, list):
+        for item in raw_models:
+            if isinstance(item, str):
+                models.append(item)
+            elif isinstance(item, dict):
+                model_id = item.get("id") or item.get("name") or item.get("model")
+                if model_id:
+                    models.append(str(model_id))
+    return models
+
+
+def choose_llm_model(models: list[str], exclude: set[str] | None = None) -> str | None:
+    exclude = exclude or set()
+    candidates = [model for model in models if model and model not in exclude]
+    if not candidates:
+        return None
+    preference = [
+        item.strip().lower()
+        for item in os.environ.get("LLM_MODEL_PREFERENCE", "gemma,qwen,minimax").split(",")
+        if item.strip()
+    ]
+    lowered = [(model, model.lower()) for model in candidates]
+    for token in preference:
+        for model, lower in lowered:
+            if token in lower:
+                return model
+    return candidates[0]
+
+
+def resolve_llm_model(base_url: str, api_key: str) -> tuple[str | None, str | None, list[str]]:
+    configured = os.environ.get("LLM_MODEL", "").strip() or os.environ.get("DEFAULT_LLM_MODEL", "").strip()
+    if configured:
+        return configured, "configured", []
+    try:
+        models = list_llm_models(base_url, api_key)
+    except Exception as exc:
+        return None, f"Không lấy được danh sách model từ {base_url}/models: {exc}", []
+    selected = choose_llm_model(models)
+    if selected:
+        return selected, "auto_selected", models
+    return None, "Endpoint không trả model khả dụng. Hãy set LLM_MODEL thủ công.", models
+
+
+def llm_error_message(exc: Exception, model: str, base_url: str) -> str:
+    if isinstance(exc, HTTPError) and exc.code == 401:
+        return (
+            f"AI model chưa xác thực được (401 Unauthorized). "
+            f"Kiểm tra LLM_API_KEY, LLM_BASE_URL và model '{model}'. "
+            "Bạn có thể đổi model bằng biến LLM_MODEL."
+        )
+    if isinstance(exc, HTTPError) and exc.code == 404:
+        return (
+            f"Không tìm thấy endpoint/model (404 Not Found) cho model '{model}' tại {base_url}. "
+            "Hãy kiểm tra LLM_BASE_URL hoặc đổi LLM_MODEL sang model ID có trong catalog."
+        )
+    return f"AI model chưa trả được luận giải: {exc}"
+
+
+def request_llm_completion(base_url: str, api_key: str, body: dict) -> dict:
+    request = Request(
+        f"{base_url}/chat/completions",
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+        method="POST",
+    )
+    with urlopen(request, timeout=float(os.environ.get("LLM_TIMEOUT", "90"))) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
 def call_llm_commentary(result: dict) -> dict:
     if os.environ.get("LLM_COMMENTARY_ENABLED", "1").strip().lower() in {"0", "false", "no"}:
-        return {"enabled": False, "source": "disabled", "summary": "Luận giải Qwen đang tắt.", "signals": []}
+        return {"enabled": False, "source": "disabled", "summary": "Luận giải AI đang tắt.", "signals": []}
 
     api_key = os.environ.get("LLM_API_KEY", "").strip()
     base_url = os.environ.get("LLM_BASE_URL", "https://maas-llm-aiplatform-hcm.api.vngcloud.vn/v1").strip().rstrip("/")
-    model = os.environ.get("LLM_MODEL", "qwen/qwen3-5-27b").strip()
-    if not api_key or not model:
+    if not api_key:
         return {
             "enabled": False,
             "source": "not_configured",
-            "model": model or None,
-            "summary": "Chưa cấu hình LLM_API_KEY/LLM_MODEL nên phần luận giải Qwen chưa chạy.",
+            "model": None,
+            "summary": "Chưa cấu hình LLM_API_KEY nên phần luận giải AI chưa chạy.",
             "signals": [],
-            "missing_data": result.get("data_quality", {}).get("missing_or_unavailable", []),
+            "missing_data": [],
+        }
+
+    model, model_source, available_models = resolve_llm_model(base_url, api_key)
+    if not model:
+        return {
+            "enabled": False,
+            "source": "model_not_configured",
+            "model": None,
+            "summary": model_source or "Chưa chọn được model. Hãy set LLM_MODEL.",
+            "signals": [],
+            "missing_data": [],
+            "available_models": available_models,
         }
 
     prompt_payload = compact_for_llm(result)
@@ -450,7 +585,9 @@ def call_llm_commentary(result: dict) -> dict:
                     "(3) đưa ra quyết định đầu tư rõ ràng, "
                     "(4) giải thích lý do ngắn gọn, logic. "
                     "Người dùng không cần biết dữ liệu nói gì — họ cần biết dữ liệu NGỤ Ý điều gì. "
-                    "Không lặp lại số liệu đầu vào. Không bịa thêm số liệu ngoài dữ liệu được cung cấp."
+                    "Không lặp lại số liệu đầu vào. Không bịa thêm số liệu ngoài dữ liệu được cung cấp. "
+                    "Nếu một nhóm dữ liệu bị thiếu, null, unavailable, missing hoặc provider_error thì bỏ qua hoàn toàn; "
+                    "không dùng nó làm luận cứ, không suy đoán thay, và không tạo insight về việc thiếu dữ liệu."
                 ),
             },
             {
@@ -460,30 +597,49 @@ def call_llm_commentary(result: dict) -> dict:
                     "- summary: 1-2 câu verdict — quyết định đầu tư và lý do cốt lõi (viết như analyst, không như báo cáo)\n"
                     "- signals: 3-5 insights, mỗi insight là 1 điều dữ liệu NGỤ Ý (cơ hội HOẶC rủi ro), không phải mô tả dữ liệu\n"
                     "- discipline: 1 câu hành động cụ thể — làm gì ngay bây giờ, điều kiện nào phải đạt trước khi vào lệnh\n\n"
+                    "Chỉ luận giải trên các trường đang có giá trị thật trong JSON. Không nhắc đến các trường bị thiếu.\n\n"
                     "Dữ liệu:\n"
                     + json.dumps(prompt_payload, ensure_ascii=False)
                 ),
             },
         ],
     }
-    request = Request(
-        f"{base_url}/chat/completions",
-        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-        method="POST",
-    )
     try:
-        with urlopen(request, timeout=float(os.environ.get("LLM_TIMEOUT", "90"))) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        payload = request_llm_completion(base_url, api_key, body)
     except Exception as exc:
-        return {
-            "enabled": False,
-            "source": "llm_error",
-            "model": model,
-            "summary": f"Qwen chưa trả được luận giải: {exc}",
-            "signals": [],
-            "missing_data": result.get("data_quality", {}).get("missing_or_unavailable", []),
-        }
+        if isinstance(exc, HTTPError) and exc.code == 404 and os.environ.get("LLM_AUTO_FALLBACK", "1").strip().lower() not in {"0", "false", "no"}:
+            try:
+                models = available_models or list_llm_models(base_url, api_key)
+                fallback_model = choose_llm_model(models, exclude={model})
+                if fallback_model:
+                    body["model"] = fallback_model
+                    payload = request_llm_completion(base_url, api_key, body)
+                    model = fallback_model
+                    model_source = "auto_fallback_after_404"
+                else:
+                    raise exc
+            except Exception as fallback_exc:
+                message = llm_error_message(fallback_exc, model, base_url)
+                return {
+                    "enabled": False,
+                    "source": "llm_error",
+                    "model": model,
+                    "summary": message,
+                    "signals": [],
+                    "missing_data": [],
+                    "available_models": available_models,
+                }
+        else:
+            message = llm_error_message(exc, model, base_url)
+            return {
+                "enabled": False,
+                "source": "llm_error",
+                "model": model,
+                "summary": message,
+                "signals": [],
+                "missing_data": [],
+                "available_models": available_models,
+            }
 
     choice = payload.get("choices", [{}])[0] if isinstance(payload.get("choices"), list) else {}
     message = choice.get("message", {}) if isinstance(choice, dict) else {}
@@ -498,23 +654,23 @@ def call_llm_commentary(result: dict) -> dict:
     if not content and isinstance(choice, dict):
         content = choice.get("text") or ""
     if str(content).strip().lower() in {"", "none", "null"}:
-        return fallback_commentary(result, model, "Qwen đã được gọi nhưng không trả nội dung luận giải.")
+        return fallback_commentary(result, model, "AI model đã được gọi nhưng không trả nội dung luận giải.")
     parsed = parse_llm_json(content) if isinstance(content, str) else None
-    source = "qwen"
-    # Thinking models (e.g. Qwen3) may exhaust max_tokens during reasoning and
+    source = "llm"
+    # Thinking models may exhaust max_tokens during reasoning and
     # never emit the final JSON block. Fall back to extracting structured content
     # directly from the thinking trace instead of dumping raw text.
     if not parsed and isinstance(content, str):
         parsed = parse_from_thinking(content)
         if parsed:
-            source = "qwen_thinking"
+            source = "llm_thinking"
     if not parsed:
         parsed = {"summary": str(content).strip(), "signals": [], "missing_data": [], "discipline": ""}
     summary = str(parsed.get("summary", "")).strip()
     # If summary still contains the raw thinking preamble, it means extraction
     # failed entirely — fall back to the rule-based commentary.
     if not summary or summary.lower() in {"none", "null"} or summary.lower().startswith("thinking process"):
-        return fallback_commentary(result, model, "Qwen retornou conteúdo mas a extração de summary falhou.")
+        return fallback_commentary(result, model, "AI model có trả nội dung nhưng hệ thống chưa trích được summary.")
     raw_signals = parsed.get("signals") if isinstance(parsed.get("signals"), list) else []
     signals = []
     for s in raw_signals:
@@ -527,30 +683,14 @@ def call_llm_commentary(result: dict) -> dict:
             if joined:
                 signals.append(joined)
 
-    raw_missing = parsed.get("missing_data")
-    if isinstance(raw_missing, list):
-        missing_data = []
-        for m in raw_missing:
-            if isinstance(m, str) and m:
-                missing_data.append(m)
-            elif isinstance(m, dict):
-                # Model may return {"item": "...", "impact": "..."} objects
-                item = m.get("item", "")
-                impact = m.get("impact", "")
-                if item and impact:
-                    missing_data.append(f"{item}: {impact}")
-                elif item:
-                    missing_data.append(item)
-    else:
-        missing_data = []
-
     return {
         "enabled": True,
         "source": source,
         "model": model,
+        "model_source": model_source,
         "summary": summary,
         "signals": signals,
-        "missing_data": missing_data,
+        "missing_data": [],
         "discipline": parsed.get("discipline") or "",
     }
 
@@ -609,7 +749,18 @@ def analyze_symbol(symbol: str, account_value: float, risk_pct: float) -> dict:
     )
 
     market_score = int(market.get("market_score_hint", 55))
-    news_score = int(sentiment.get("score", 50))
+    foreign_net = to_float(foreign.get("net_buy_vnd_billion"), 0) if isinstance(foreign, dict) else 0
+    if foreign_net > 0:
+        market_score += 2
+    elif foreign_net < 0:
+        market_score -= 2
+    market_score = max(0, min(100, market_score))
+
+    company_news_score = int(sentiment.get("score", 50))
+    macro_items = macro_news.get("items", []) if isinstance(macro_news, dict) else []
+    macro_sentiment = macro_items[0].get("sentiment") if macro_items and isinstance(macro_items[0], dict) else "Neutral"
+    macro_score = score_from_sentiment(macro_sentiment)
+    news_score = round(company_news_score * 0.75 + macro_score * 0.25)
     fundamental_score = 50
     if fundamentals.get("revenue_growth_pct") is not None:
         fundamental_score += min(to_float(fundamentals.get("revenue_growth_pct"), 0), 25) * 0.45
@@ -667,6 +818,8 @@ def analyze_symbol(symbol: str, account_value: float, risk_pct: float) -> dict:
         "scores": {
             "market_score": market_score,
             "news_score": news_score,
+            "company_news_score": company_news_score,
+            "macro_score": macro_score,
             "technical_score": round(technical_score, 1),
             "fundamental_score": round(fundamental_score, 1),
             "stock_score": stock_score,

@@ -182,6 +182,9 @@ export VNSTOCK_SYMBOLS="FPT,VCB,ACB,TCB,MWG" # optional scan universe
 export VNSTOCK_SOURCE="KBS"                  # optional vnstock source
 export VNSTOCK_CACHE_SECONDS=60              # optional cache to avoid rate-limit pressure
 export VN_STOCK_HTTP_TIMEOUT=45              # optional MCP -> adapter timeout
+export VN_STOCK_FOREIGN_FLOW_URL="https://your-api/foreign-flow/{symbol}" # optional live foreign flow feed
+export VN_STOCK_MACRO_URL="https://your-api/macro"                         # optional live macro feed
+export VN_STOCK_PUBLIC_FOREIGN_URLS="https://finance.vietstock.vn/{symbol}/thong-ke-giao-dich.htm" # optional comma-separated public pages
 ```
 
 The adapter exposes JSON endpoints such as:
@@ -202,6 +205,8 @@ GET /portfolio
 ```
 
 Some endpoints depend on what the installed `vnstock` version/source supports. If unavailable, the adapter returns `data_mode=unavailable` with a clear note instead of silently falling back to sample data. The free guest tier is rate-limited, so keep `VNSTOCK_SYMBOLS` small for demos or register a `VNSTOCK_API_KEY` for a higher quota.
+
+Liquidity is derived from `close * volume` across `VNSTOCK_SYMBOLS` and compared with the 20-session average. Foreign flow is resolved in this order: `VN_STOCK_FOREIGN_FLOW_URL`, `vnstock` price board foreign buy/sell volume, `vnstock.trades()` if the source exposes foreign columns, public pages from `VN_STOCK_PUBLIC_FOREIGN_URLS`, then a price-board proxy signal, then `mcp/vietnam_stock_mcp/data/foreign_flow.json`. Price board foreign value is estimated as net foreign volume times current price. If foreign buy/sell is unavailable, the proxy uses available market microstructure fields such as trading value, volume, price change, and foreign room. Public pages are best-effort because some sites render data with JavaScript or block scraping. Use a proper API feed for production. Macro context comes from `VN_STOCK_MACRO_URL`, then World Bank public indicators, then `mcp/vietnam_stock_mcp/data/macro_news.json`.
 
 Quick demo:
 
@@ -234,6 +239,28 @@ Browser UI demo through vnstock adapter:
 ```
 
 Then open `http://127.0.0.1:8768`.
+
+Test AI Stock Analyst with live provider + real model:
+
+```bash
+export LLM_API_KEY="your_model_api_key"
+# Optional: leave unset to auto-pick from the endpoint /models catalog.
+export LLM_MODEL="your-model-id"
+./scripts/test-ai-stock-analyst-live.sh FPT "${LLM_MODEL:-}" 8930
+```
+
+This starts the vnstock HTTP adapter, builds a live-provider analysis payload, calls the configured model, and prints the AI analyst `summary`, `signals`, and `discipline`. Missing data groups are pruned before the model call.
+
+The AI analyst is not tied to Qwen. If `LLM_MODEL` is unset, the app calls `GET /models` on `LLM_BASE_URL` and auto-selects an available model using `LLM_MODEL_PREFERENCE` (`gemma,qwen,minimax` by default). You can still pin a model by changing `LLM_MODEL`:
+
+```bash
+export LLM_MODEL_PREFERENCE="gemma,qwen,minimax"
+export LLM_MODEL="your-gemma-model-id"
+export LLM_MODEL="your-qwen-model-id"
+export LLM_MODEL="your-minimax-model-id"
+```
+
+If you see `401 Unauthorized`, the model call reached the endpoint but authentication failed. Check `LLM_API_KEY`, `LLM_BASE_URL`, and whether the selected `LLM_MODEL` is enabled for that key. If you see `404 Not Found`, the configured model ID or `LLM_BASE_URL` path is not found; unset `LLM_MODEL` to let the app auto-pick from `/models`, or set a valid model ID from your catalog.
 
 Continuous market monitor:
 

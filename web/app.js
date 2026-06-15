@@ -32,16 +32,35 @@ function formatLiquidity(liquidity) {
   if (!liquidity) return "Chưa có dữ liệu thanh khoản từ provider";
   const value = liquidity.value_vnd_billion;
   const assessment = translateMarket(liquidity.assessment);
-  if (!isUnavailable(value)) return `${formatNumber(value, 0)} tỷ VND · ${displayValue(assessment, "Chưa phân loại")}`;
+  if (!isUnavailable(value)) {
+    const ratio = isUnavailable(liquidity.ratio_vs_20d) ? "" : ` · ${liquidity.ratio_vs_20d}x TB20`;
+    const coverage = isUnavailable(liquidity.coverage_count) ? "" : ` · ${liquidity.coverage_count}/${liquidity.universe_count || "?"} mã`;
+    return `${formatNumber(value, 1)} tỷ VND · ${displayValue(assessment, "Chưa phân loại")}${ratio}${coverage}`;
+  }
   if (!isUnavailable(assessment)) return assessment;
   return "Chưa có dữ liệu thanh khoản từ provider";
 }
 
 function formatForeignFlow(foreign) {
-  const note = unavailableNote(foreign, "Provider chưa hỗ trợ dữ liệu khối ngoại");
-  if (note) return note;
+  const note = unavailableNote(foreign, "Chưa có dữ liệu khối ngoại live cho mã này");
+  if (note) return "Chưa có dữ liệu khối ngoại live cho mã này";
+  if (foreign?.signal_type === "market_microstructure_proxy") {
+    const parts = [];
+    if (!isUnavailable(foreign.total_value_vnd_billion)) parts.push(`GTGD ${formatNumber(foreign.total_value_vnd_billion, 1)} tỷ`);
+    if (!isUnavailable(foreign.volume)) parts.push(`KL ${formatNumber(foreign.volume, 0)} cp`);
+    if (!isUnavailable(foreign.price_change_pct)) parts.push(`Biến động ${formatNumber(foreign.price_change_pct, 2)}%`);
+    if (!isUnavailable(foreign.foreign_room)) parts.push(`Room NN ${formatNumber(foreign.foreign_room, 0)} cp`);
+    return parts.length ? `Thay thế: ${parts.join(" · ")}` : "Chưa có khối ngoại, dùng tín hiệu price board thay thế";
+  }
   if (!isUnavailable(foreign?.net_buy_vnd_billion)) {
-    return `${formatNumber(foreign.net_buy_vnd_billion, 0)} tỷ VND · ${displayValue(translateMarket(foreign.assessment), "Chưa phân loại")}`;
+    const asOf = isUnavailable(foreign.as_of) ? "" : ` · ${foreign.as_of}`;
+    const estimate = foreign.estimated_value ? "~" : "";
+    const volume = isUnavailable(foreign.net_buy_volume) ? "" : ` · KL ròng ${formatNumber(foreign.net_buy_volume, 0)} cp`;
+    return `${estimate}${formatNumber(foreign.net_buy_vnd_billion, 1)} tỷ VND · ${displayValue(translateMarket(foreign.assessment), "Chưa phân loại")}${volume}${asOf}`;
+  }
+  if (!isUnavailable(foreign?.net_buy_volume)) {
+    const asOf = isUnavailable(foreign.as_of) ? "" : ` · ${foreign.as_of}`;
+    return `${formatNumber(foreign.net_buy_volume, 0)} cp · ${displayValue(translateMarket(foreign.assessment), "Chưa phân loại")}${asOf}`;
   }
   return displayValue(translateMarket(foreign?.assessment), "Chưa có dữ liệu khối ngoại từ provider");
 }
@@ -49,7 +68,18 @@ function formatForeignFlow(foreign) {
 function formatMacroNews(macro) {
   const note = unavailableNote(macro, "Provider chưa hỗ trợ tin vĩ mô");
   if (note) return note;
-  return displayValue(translateSentiment(macro?.items?.[0]?.sentiment), "Chưa có tin vĩ mô từ provider");
+  const first = macro?.items?.[0];
+  const indicators = macro?.indicators || [];
+  const indicatorText = indicators
+    .filter((item) => !isUnavailable(item.value))
+    .slice(0, 2)
+    .map((item) => `${item.label}: ${formatNumber(item.value, 2)}${item.unit ? ` ${item.unit}` : ""}`)
+    .join(" · ");
+  if (first || indicatorText) {
+    const sentiment = first?.sentiment ? translateSentiment(first.sentiment) : "Có dữ liệu";
+    return indicatorText ? `${sentiment} · ${indicatorText}` : `${sentiment} · ${first.title}`;
+  }
+  return "Chưa có dữ liệu vĩ mô từ provider";
 }
 
 function translateAction(action) {
@@ -68,9 +98,13 @@ function translateMarket(value) {
     "Bull Market": "Thị trường tăng",
     Neutral: "Trung tính",
     "Bear Market": "Thị trường giảm",
+    High: "Cao",
+    Low: "Thấp",
     Average: "Trung bình",
     "Mild net buy": "Mua ròng nhẹ",
     "Slight net buy": "Mua ròng nhẹ",
+    "Net buy": "Mua ròng",
+    "Net sell": "Bán ròng",
   };
   return labels[value] || value || "N/A";
 }
@@ -155,18 +189,16 @@ function renderLlmCommentary(commentary, loading = false) {
 
   if (!commentary) {
     status.textContent = "Chưa có dữ liệu";
-    summary.textContent = "Chưa có luận giải từ Qwen.";
+    summary.textContent = "Chưa có luận giải từ AI.";
     discipline.textContent = "";
     return;
   }
 
-  status.textContent = commentary.enabled ? `${commentary.model || "Qwen"} · đã chạy` : "Chưa chạy";
-  summary.textContent = commentary.summary || "Qwen chưa trả nội dung luận giải.";
+  const modelSource = commentary.model_source ? ` · ${commentary.model_source}` : "";
+  status.textContent = commentary.enabled ? `${commentary.model || "AI model"} · đã chạy${modelSource}` : "Chưa chạy";
+  summary.textContent = commentary.summary || "AI chưa trả nội dung luận giải.";
 
   const rows = [...(commentary.signals || [])];
-  if (commentary.missing_data?.length) {
-    rows.push(`Dữ liệu thiếu: ${commentary.missing_data.join("; ")}`);
-  }
   rows.forEach((item) => {
     const li = document.createElement("li");
     li.textContent = item;
@@ -362,7 +394,7 @@ async function analyze() {
     // Fetch LLM commentary in the background — doesn't block the UI
     getJson(`/api/commentary?${params}`)
       .then((res) => renderLlmCommentary(res.llm_commentary))
-      .catch(() => renderLlmCommentary({ enabled: false, summary: "Không lấy được luận giải Qwen.", signals: [], discipline: "" }));
+      .catch(() => renderLlmCommentary({ enabled: false, summary: "Không lấy được luận giải AI.", signals: [], discipline: "" }));
   } finally {
     $("analyzeBtn").disabled = false;
     $("analyzeBtn").textContent = "Phân tích";

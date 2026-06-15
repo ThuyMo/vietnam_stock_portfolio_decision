@@ -1,0 +1,92 @@
+{
+  "FPT": {
+    "symbol": "FPT",
+    "data_mode": "reference_snapshot",
+    "as_of": "2026-06-12",
+    "net_buy_vnd_billion": 18.5,
+    "assessment": "Net buy",
+    "source": "local_foreign_flow_file",
+    "note": "Ảnh chụp tham chiếu để demo phân tích. Nên thay bằng feed HOSE/HNX, FiinTrade, FireAnt hoặc broker API trước khi dùng production."
+  },
+  "ACB": {
+    "symbol": "ACB",
+    "data_mode": "reference_snapshot",
+    "as_of": "2026-06-12",
+    "net_buy_vnd_billion": -12.7,
+    "assessment": "Net sell",
+    "source": "local_foreign_flow_file",
+    "note": "Ảnh chụp tham chiếu để demo phân tích. Nên thay bằng feed HOSE/HNX, FiinTrade, FireAnt hoặc broker API trước khi dùng production."
+  },
+  "VCB": {
+    "symbol": "VCB",
+    "data_mode": "reference_snapshot",
+    "as_of": "2026-06-12",
+    "net_buy_vnd_billion": 45.2,
+    "assessment": "Net buy",
+    "source": "local_foreign_flow_file",
+    "note": "Ảnh chụp tham chiếu để demo phân tích. Nên thay bằng feed HOSE/HNX, FiinTrade, FireAnt hoặc broker API trước khi dùng production."
+  },
+  "TCB": {
+    "symbol": "TCB",
+    "data_mode": "reference_snapshot",
+    "as_of": "2026-06-12",
+    "net_buy_vnd_billion": 0,
+    "assessment": "Neutral",
+    "source": "local_foreign_flow_file",
+    "note": "Snapshot trung tính để demo khi chưa có feed khối ngoại theo mã. Không dùng làm dữ liệu giao dịch thật."
+  },
+  "MWG": {
+    "symbol": "MWG",
+    "data_mode": "reference_snapshot",
+    "as_of": "2026-06-12",
+    "net_buy_vnd_billion": 0,
+    "assessment": "Neutral",
+    "source": "local_foreign_flow_file",
+    "note": "Snapshot trung tính để demo khi chưa có feed khối ngoại theo mã. Không dùng làm dữ liệu giao dịch thật."
+  },
+  "HPG": {
+    "symbol": "HPG",
+    "data_mode": "reference_snapshot",
+    "as_of": "2026-06-12",
+    "net_buy_vnd_billion": 0,
+    "assessment": "Neutral",
+    "source": "local_foreign_flow_file",
+    "note": "Snapshot trung tính để demo khi chưa có feed khối ngoại theo mã. Không dùng làm dữ liệu giao dịch thật."
+  },
+  "VNM": {
+    "symbol": "VNM",
+    "data_mode": "reference_snapshot",
+    "as_of": "2026-06-12",
+    "net_buy_vnd_billion": 0,
+    "assessment": "Neutral",
+    "source": "local_foreign_flow_file",
+    "note": "Snapshot trung tính để demo khi chưa có feed khối ngoại theo mã. Không dùng làm dữ liệu giao dịch thật."
+  },
+  "VIC": {
+    "symbol": "VIC",
+    "data_mode": "reference_snapshot",
+    "as_of": "2026-06-12",
+    "net_buy_vnd_billion": 0,
+    "assessment": "Neutral",
+    "source": "local_foreign_flow_file",
+    "note": "Snapshot trung tính để demo khi chưa có feed khối ngoại theo mã. Không dùng làm dữ liệu giao dịch thật."
+  },
+  "VHM": {
+    "symbol": "VHM",
+    "data_mode": "reference_snapshot",
+    "as_of": "2026-06-12",
+    "net_buy_vnd_billion": 0,
+    "assessment": "Neutral",
+    "source": "local_foreign_flow_file",
+    "note": "Snapshot trung tính để demo khi chưa có feed khối ngoại theo mã. Không dùng làm dữ liệu giao dịch thật."
+  },
+  "SSI": {
+    "symbol": "SSI",
+    "data_mode": "reference_snapshot",
+    "as_of": "2026-06-12",
+    "net_buy_vnd_billion": 0,
+    "assessment": "Neutral",
+    "source": "local_foreign_flow_file",
+    "note": "Snapshot trung tính để demo khi chưa có feed khối ngoại theo mã. Không dùng làm dữ liệu giao dịch thật."
+  }
+}

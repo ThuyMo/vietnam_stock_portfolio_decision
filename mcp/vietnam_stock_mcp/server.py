@@ -446,13 +446,20 @@ def get_financial_statement(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_income_statement(args: dict[str, Any]) -> dict[str, Any]:
-    data = fundamentals(args.get("symbol"))
-    return {k: data.get(k) for k in ("symbol", "data_mode", "revenue_growth_pct", "profit_growth_pct")}
+    symbol = symbol_key(args.get("symbol"))
+    data = fundamentals(symbol)
+    return {
+        "symbol": data.get("symbol", symbol),
+        "data_mode": data.get("data_mode", "missing"),
+        "revenue_growth_pct": data.get("revenue_growth_pct"),
+        "profit_growth_pct": data.get("profit_growth_pct"),
+    }
 
 
 def get_balance_sheet(args: dict[str, Any]) -> dict[str, Any]:
-    data = fundamentals(args.get("symbol"))
-    return {"symbol": data["symbol"], "data_mode": data["data_mode"], "roe_pct": data.get("roe_pct")}
+    symbol = symbol_key(args.get("symbol"))
+    data = fundamentals(symbol)
+    return {"symbol": data.get("symbol", symbol), "data_mode": data.get("data_mode", "missing"), "roe_pct": data.get("roe_pct")}
 
 
 def get_cashflow(args: dict[str, Any]) -> dict[str, Any]:
@@ -466,15 +473,17 @@ def get_cashflow(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_pe_pb(args: dict[str, Any]) -> dict[str, Any]:
-    data = fundamentals(args.get("symbol"))
-    return {"symbol": data["symbol"], "data_mode": data["data_mode"], "pe": data.get("pe"), "pb": data.get("pb")}
+    symbol = symbol_key(args.get("symbol"))
+    data = fundamentals(symbol)
+    return {"symbol": data.get("symbol", symbol), "data_mode": data.get("data_mode", "missing"), "pe": data.get("pe"), "pb": data.get("pb")}
 
 
 def get_growth_metrics(args: dict[str, Any]) -> dict[str, Any]:
-    data = fundamentals(args.get("symbol"))
+    symbol = symbol_key(args.get("symbol"))
+    data = fundamentals(symbol)
     return {
-        "symbol": data["symbol"],
-        "data_mode": data["data_mode"],
+        "symbol": data.get("symbol", symbol),
+        "data_mode": data.get("data_mode", "missing"),
         "revenue_growth_pct": data.get("revenue_growth_pct"),
         "profit_growth_pct": data.get("profit_growth_pct"),
         "roe_pct": data.get("roe_pct"),
@@ -482,10 +491,11 @@ def get_growth_metrics(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_valuation(args: dict[str, Any]) -> dict[str, Any]:
-    data = fundamentals(args.get("symbol"))
+    symbol = symbol_key(args.get("symbol"))
+    data = fundamentals(symbol)
     return {
-        "symbol": data["symbol"],
-        "data_mode": data["data_mode"],
+        "symbol": data.get("symbol", symbol),
+        "data_mode": data.get("data_mode", "missing"),
         "pe": data.get("pe"),
         "pb": data.get("pb"),
         "valuation_note": data.get("valuation_note"),

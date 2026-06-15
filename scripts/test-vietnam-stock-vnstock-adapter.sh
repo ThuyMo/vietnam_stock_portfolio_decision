@@ -42,6 +42,51 @@ while True:
 PY
 
 echo
+echo "== Test các endpoint dữ liệu bổ sung =="
+python3 - <<PY
+import json
+import urllib.request
+
+base_url = "${BASE_URL}"
+
+def get(path):
+    with urllib.request.urlopen(f"{base_url}{path}", timeout=30) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+checks = [
+    ("Thanh khoản", "/market/overview"),
+    ("Khối ngoại", "/stocks/FPT/foreign-flow"),
+    ("Vĩ mô", "/news/macro"),
+]
+
+for label, path in checks:
+    payload = get(path)
+    if label == "Thanh khoản":
+        liquidity = payload.get("liquidity") or {}
+        print(
+            f"{label}: data_mode={payload.get('data_mode')} "
+            f"value={liquidity.get('value_vnd_billion')} "
+            f"assessment={liquidity.get('assessment')} "
+            f"source={liquidity.get('source')}"
+        )
+    elif label == "Khối ngoại":
+        print(
+            f"{label}: data_mode={payload.get('data_mode')} "
+            f"net={payload.get('net_buy_vnd_billion')} "
+            f"assessment={payload.get('assessment')} "
+            f"source={payload.get('source')}"
+        )
+    else:
+        indicators = payload.get("indicators") or []
+        items = payload.get("items") or []
+        print(
+            f"{label}: data_mode={payload.get('data_mode')} "
+            f"items={len(items)} indicators={len(indicators)} "
+            f"source={payload.get('source')}"
+        )
+PY
+
+echo
 echo "== Test MCP gọi vnstock adapter qua HTTP provider =="
 VN_STOCK_PROVIDER=http \
 VN_STOCK_API_BASE_URL="$BASE_URL" \
