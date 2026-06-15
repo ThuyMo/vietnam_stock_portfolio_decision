@@ -1,0 +1,28 @@
+{
+  "symbols": ["FPT"],
+  "interval_seconds": 60,
+  "cooldown_minutes": 15,
+  "market_hours": {
+    "timezone": "Asia/Ho_Chi_Minh",
+    "trading_days": [0, 1, 2, 3, 4],
+    "sessions": [
+      {"start": "09:00", "end": "11:30"},
+      {"start": "13:00", "end": "14:45"}
+    ]
+  },
+  "daily_digest": {
+    "enabled": true,
+    "time": "08:30",
+    "window_minutes": 30,
+    "trading_days_only": true,
+    "top_n": 3
+  },
+  "thresholds": {
+    "price_change_pct": 2.0,
+    "poll_price_change_pct": 1.0,
+    "volume_ratio": 1.8,
+    "min_sentiment_score": 35,
+    "min_market_score": 45
+  },
+  "channels": ["console", "telegram"]
+}

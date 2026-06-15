@@ -1,0 +1,4 @@
+interface:
+  display_name: "Vietnam Stock Portfolio Decision"
+  short_description: "Vietnam equity portfolio trade discipline"
+  default_prompt: "Use $vietnam-stock-portfolio-decision to evaluate FPT using market, news, technical, fundamental, portfolio, and risk inputs."

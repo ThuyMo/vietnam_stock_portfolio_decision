@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trợ lý danh mục chứng khoán Việt Nam</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="toolbar">
+        <div class="title-block">
+          <span class="eyebrow">MCP Portfolio Decision Agent</span>
+          <h1>Trợ lý danh mục chứng khoán Việt Nam</h1>
+          <p>Phân tích kỷ luật giao dịch, vị thế vốn và rủi ro theo dữ liệu MCP.</p>
+        </div>
+        <div class="controls" aria-label="Điều khiển phân tích">
+          <button id="screenBtn" class="icon-button" title="Tự đề xuất mã">⌕</button>
+          <label>
+            Mã
+            <select id="symbolSelect"></select>
+          </label>
+          <label>
+            Tài khoản
+            <input id="accountInput" type="number" min="0" step="1000000" value="500000000" />
+          </label>
+          <label>
+            Rủi ro %
+            <input id="riskInput" type="number" min="0.1" max="5" step="0.1" value="1" />
+          </label>
+          <button id="analyzeBtn">Phân tích</button>
+        </div>
+      </section>
+
+      <section class="summary-grid decision-strip">
+        <article class="metric">
+          <span>Hành động</span>
+          <strong id="actionMetric">-</strong>
+        </article>
+        <article class="metric">
+          <span>Tổng điểm</span>
+          <strong id="scoreMetric">-</strong>
+        </article>
+        <article class="metric">
+          <span>Risk / Reward</span>
+          <strong id="rrMetric">-</strong>
+        </article>
+        <article class="metric">
+          <span>Vị thế</span>
+          <strong id="positionMetric">-</strong>
+        </article>
+      </section>
+
+      <section class="workspace">
+        <section class="panel chart-panel">
+          <div class="panel-head">
+            <h2>Giá & Khối lượng</h2>
+            <span id="quoteLabel">Chưa tải mã</span>
+          </div>
+          <canvas id="priceCanvas" width="900" height="360" aria-label="Biểu đồ giá"></canvas>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Sàng lọc mã</h2>
+            <span id="candidateLabel">Dữ liệu local</span>
+          </div>
+          <div id="candidateList" class="candidate-list"></div>
+        </section>
+      </section>
+
+      <section class="detail-grid">
+        <article class="panel">
+          <h2>Tổng quan thị trường</h2>
+          <dl id="marketSummary"></dl>
+        </article>
+        <article class="panel">
+          <h2>Tóm tắt tin tức</h2>
+          <dl id="newsSummary"></dl>
+        </article>
+        <article class="panel">
+          <h2>Kế hoạch giao dịch</h2>
+          <dl id="tradePlan"></dl>
+        </article>
+        <article class="panel">
+          <h2>Kế hoạch vốn</h2>
+          <dl id="capitalPlan"></dl>
+        </article>
+      </section>
+
+      <section class="panel llm-panel">
+        <div class="panel-head">
+          <h2>AI Stock Analyst</h2>
+          <span id="confidenceLabel">-</span>
+          <span id="llmStatus">Chưa chạy</span>
+        </div>
+        <p id="llmSummary" class="llm-summary">Nhấn Phân tích để xem nhận định từ AI.</p>
+        <ul id="llmSignals" class="risk-list compact-list"></ul>
+        <p id="llmDiscipline" class="next-action compact-note"></p>
+      </section>
+
+      <section class="source-section" aria-labelledby="sourceTitle">
+        <div class="source-head">
+          <div>
+            <span class="section-kicker">Data provenance</span>
+            <h2 id="sourceTitle">Nguồn dữ liệu MCP</h2>
+            <p id="sourceNote">Đang kiểm tra cấu hình provider</p>
+          </div>
+          <span id="providerLabel" class="status-pill">Đang kiểm tra</span>
+        </div>
+
+        <div class="source-grid">
+          <article class="source-item">
+            <span>Provider</span>
+            <strong id="sourceProvider">-</strong>
+          </article>
+          <article class="source-item">
+            <span>Data mode</span>
+            <strong id="sourceMode">-</strong>
+          </article>
+          <article class="source-item source-wide">
+            <span>API base</span>
+            <strong id="sourceBase">-</strong>
+          </article>
+          <article class="source-item">
+            <span>Kiểm tra lúc</span>
+            <strong id="sourceChecked">-</strong>
+          </article>
+        </div>
+      </section>
+
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

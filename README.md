@@ -122,6 +122,186 @@ Skills that only read local files (e.g. `agentbase-wizard init`) work without cr
 | `/agentbase-gateway` | Resource Gateway (MCP) CRUD; inbound auth (NONE / IAM / JWT); per-target outbound auth (APIKEY / OAUTH 2LO / 3LO); VPC routes; Policy Group binding. |
 | `/agentbase-policy` | Authorization policies — Policy Groups, Policies, and `statement` bodies (effect / principal / actions / resources / condition). Enforced today on the Resource Gateway. |
 | `/agentbase-teardown` | Delete **all** resources for a project. Always supports `--dry-run`. |
+| `/vietnam-stock-portfolio-decision` | Vietnam equity decision workflow for BUY/HOLD/SELL/WATCHLIST/NO TRADE analysis with market, news, macro, technical, fundamental, portfolio, and risk controls. |
+
+### Vietnam Stock MCP Setup
+
+This repo includes a local offline-first MCP server for `/vietnam-stock-portfolio-decision`.
+
+```bash
+cd trade_agent
+python3 mcp/vietnam_stock_mcp/server.py --self-test
+```
+
+MCP protocol smoke test:
+
+```bash
+./scripts/test-vietnam-stock-mcp.py
+```
+
+Mock `live_provider` smoke test:
+
+```bash
+./scripts/test-vietnam-stock-live-provider.sh
+```
+
+This validates the MCP live-provider integration path with `VN_STOCK_PROVIDER=mock_live`. It returns `data_mode=live_provider` and `simulated=true`, but it is not realtime market data.
+
+External HTTP API provider smoke test:
+
+```bash
+./scripts/test-vietnam-stock-external-api.sh
+```
+
+This starts a separate mock HTTP API, then runs the MCP server with:
+
+```bash
+VN_STOCK_PROVIDER=http
+VN_STOCK_API_BASE_URL=http://127.0.0.1:8899
+```
+
+Vnstock HTTP adapter:
+
+```bash
+python3 -m pip install -U vnstock
+./scripts/test-vietnam-stock-vnstock-adapter.sh
+```
+
+This starts `scripts/vnstock-http-adapter.py`, which calls the `vnstock` Python library and exposes a REST API that matches the MCP HTTP provider contract:
+
+```bash
+VN_STOCK_PROVIDER=http
+VN_STOCK_API_BASE_URL=http://127.0.0.1:8898
+```
+
+Optional adapter environment:
+
+```bash
+export VNSTOCK_API_KEY="vnstock_xxx"          # optional, if you registered a vnstock key
+export VNSTOCK_SYMBOLS="FPT,VCB,ACB,TCB,MWG" # optional scan universe
+export VNSTOCK_SOURCE="KBS"                  # optional vnstock source
+export VNSTOCK_CACHE_SECONDS=60              # optional cache to avoid rate-limit pressure
+export VN_STOCK_HTTP_TIMEOUT=45              # optional MCP -> adapter timeout
+```
+
+The adapter exposes JSON endpoints such as:
+
+```text
+GET /symbols
+GET /screen?limit=5
+GET /market/overview
+GET /market/vnindex
+GET /market/sector-flow
+GET /stocks/{symbol}/quote
+GET /stocks/{symbol}/ohlcv?limit=120
+GET /stocks/{symbol}/foreign-flow
+GET /news/company/{symbol}
+GET /news/sentiment/{symbol}
+GET /fundamentals/{symbol}
+GET /portfolio
+```
+
+Some endpoints depend on what the installed `vnstock` version/source supports. If unavailable, the adapter returns `data_mode=unavailable` with a clear note instead of silently falling back to sample data. The free guest tier is rate-limited, so keep `VNSTOCK_SYMBOLS` small for demos or register a `VNSTOCK_API_KEY` for a higher quota.
+
+Quick demo:
+
+```bash
+./scripts/demo-vietnam-stock.sh
+```
+
+By default the demo asks the MCP server to screen local symbols and suggest a candidate automatically.
+
+Browser UI demo:
+
+```bash
+./scripts/demo-vietnam-stock-ui.sh
+```
+
+Then open `http://127.0.0.1:8765`.
+
+Browser UI demo through MCP HTTP provider:
+
+```bash
+./scripts/demo-vietnam-stock-ui-external.sh
+```
+
+Then open `http://127.0.0.1:8766`. The UI shows the active provider and the HTTP API URLs called by MCP.
+
+Browser UI demo through vnstock adapter:
+
+```bash
+./scripts/demo-vietnam-stock-ui-vnstock.sh
+```
+
+Then open `http://127.0.0.1:8768`.
+
+Continuous market monitor:
+
+```bash
+./scripts/monitor-vietnam-stock.sh --once --channels console
+./scripts/monitor-vietnam-stock.sh --interval 60 --channels console,telegram
+```
+
+By default, the monitor only follows anomalies during configured Vietnam market sessions: `09:00-11:30` and `13:00-14:45`, Monday-Friday, timezone `Asia/Ho_Chi_Minh`. Outside market hours it does not poll anomaly checks continuously; it sends one beginning-of-day investment digest inside the configured window, `08:30-09:00` by default, if the monitor is running.
+
+Useful monitor commands:
+
+```bash
+# Normal one-cycle check. Outside market hours this will only send the daily digest when due.
+./scripts/monitor-vietnam-stock.sh --once --channels console
+
+# Continuous follow during market hours, plus one beginning-of-day digest outside market hours.
+./scripts/monitor-vietnam-stock.sh --interval 60 --channels console,telegram
+
+# Force the beginning-of-day investment digest for demo/testing.
+./scripts/monitor-vietnam-stock.sh --once --force-digest --channels console
+
+# Force anomaly polling even outside market hours for debugging.
+./scripts/monitor-vietnam-stock.sh --once --ignore-market-hours --channels console
+```
+
+The monitor checks market regime, price jumps, poll-to-poll price changes, volume spikes, negative sentiment, and position stop loss/take profit when the market is open. It writes alerts to `mcp/vietnam_stock_mcp/data/monitor_alerts.jsonl` and notification logs to `notifications.jsonl`.
+
+To monitor through a real HTTP provider:
+
+```bash
+VN_STOCK_PROVIDER=http \
+VN_STOCK_API_BASE_URL=http://127.0.0.1:8898 \
+./scripts/monitor-vietnam-stock.sh --interval 60 --channels console,telegram
+```
+
+For real Telegram alerts, set:
+
+```bash
+export TELEGRAM_BOT_TOKEN="<bot-token>"
+export TELEGRAM_CHAT_ID="<chat-id>"
+```
+
+Optional arguments:
+
+```bash
+./scripts/demo-vietnam-stock.sh FPT "500 triệu" "1%"
+./scripts/demo-vietnam-stock-ui.sh 8766
+./scripts/demo-vietnam-stock-ui-external.sh 8767 8898
+```
+
+Claude-compatible clients can load the project MCP config from `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "vietnam-stock": {
+      "command": "python3",
+      "args": ["mcp/vietnam_stock_mcp/server.py"],
+      "env": {
+        "VN_STOCK_DATA_DIR": "mcp/vietnam_stock_mcp/data"
+      }
+    }
+  }
+}
+```
+
+The server exposes market, news, fundamental, portfolio, risk, paper broker, and notification tools. It starts with offline sample data, so real trading decisions still require replacing the sample files or adding live provider adapters.
 
 ### Lifecycle Map
 
@@ -212,6 +392,7 @@ Or, first time, just:
 
 ```
 greennode-agentbase-skills/
+├── .mcp.json                   # local MCP config for vietnam-stock tools
 ├── .claude/skills/             # <-- the skills you install
 │   ├── agentbase/              # platform reference
 │   ├── agentbase-wizard/       # guided full-lifecycle wizard
@@ -223,10 +404,26 @@ greennode-agentbase-skills/
 │   ├── agentbase-gateway/      # Resource Gateway (MCP)
 │   ├── agentbase-policy/       # authorization policies
 │   └── agentbase-teardown/     # delete all resources
+├── vietnam-stock-portfolio-decision/ # VN stock skill source
+├── mcp/vietnam_stock_mcp/      # local offline-first VN stock MCP server
+├── scripts/test-vietnam-stock-mcp.py # stdio MCP protocol smoke test
+├── scripts/test-vietnam-stock-live-provider.sh # mock live_provider test
+├── scripts/test-vietnam-stock-external-api.sh # HTTP external API provider test
+├── scripts/test-vietnam-stock-vnstock-adapter.sh # vnstock adapter provider test
+├── scripts/mock-external-stock-api.py # mock HTTP API for provider testing
+├── scripts/vnstock-http-adapter.py # HTTP adapter wrapping the vnstock Python library
+├── scripts/monitor-vietnam-stock.py # continuous anomaly monitor
+├── scripts/monitor-vietnam-stock.sh # monitor wrapper
+├── scripts/demo-vietnam-stock.sh # one-command local demo
+├── scripts/demo-vietnam-stock-ui.sh # browser UI demo
+├── scripts/demo-vietnam-stock-ui-external.sh # browser UI via HTTP provider
+├── scripts/demo-vietnam-stock-ui-vnstock.sh # browser UI via vnstock adapter
+├── web/                         # static browser UI
 └── README.md
 ```
 
 Each skill folder contains a `SKILL.md` (the contract read by the AI tool) and any helper `scripts/` or `references/` it needs.
+The Vietnam stock skill keeps its source at the repo root. To auto-discover it as a Claude skill, copy or symlink it into `.claude/skills/` when needed.
 
 ---
 

@@ -1,0 +1,16 @@
+[
+  {
+    "symbol": "FPT",
+    "title": "FPT keeps technology demand momentum in sample dataset",
+    "sentiment": "Positive",
+    "impact": "Business outlook supportive, verify with live news before trading.",
+    "source": "offline_sample"
+  },
+  {
+    "symbol": "FPT",
+    "title": "Technology sector attracts sample foreign flow",
+    "sentiment": "Neutral",
+    "impact": "Supportive but not enough for BUY without market and volume confirmation.",
+    "source": "offline_sample"
+  }
+]

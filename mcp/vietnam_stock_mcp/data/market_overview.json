@@ -1,0 +1,25 @@
+{
+  "data_mode": "offline_sample",
+  "market_regime": "Neutral",
+  "market_score_hint": 62,
+  "vnindex": {
+    "symbol": "VNINDEX",
+    "close": 1305.4,
+    "change_pct": 0.28,
+    "trend": "Sideways above 20-day average"
+  },
+  "breadth": {
+    "advancers": 188,
+    "decliners": 214,
+    "unchanged": 73
+  },
+  "liquidity": {
+    "value_vnd_billion": 18950,
+    "assessment": "Average"
+  },
+  "foreign_flow": {
+    "net_buy_vnd_billion": 125.4,
+    "assessment": "Mild net buy"
+  },
+  "note": "Offline sample data. Do not treat as live market data."
+}

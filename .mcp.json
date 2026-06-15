@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "vietnam-stock": {
+      "command": "python3",
+      "args": [
+        "mcp/vietnam_stock_mcp/server.py"
+      ],
+      "env": {
+        "VN_STOCK_DATA_DIR": "mcp/vietnam_stock_mcp/data"
+      }
+    }
+  }
+}

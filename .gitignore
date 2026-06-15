@@ -1,0 +1,16 @@
+.DS_Store
+__pycache__/
+*.pyc
+mcp/vietnam_stock_mcp/data/orders.jsonl
+mcp/vietnam_stock_mcp/data/notifications.jsonl
+mcp/vietnam_stock_mcp/data/monitor_alerts.jsonl
+mcp/vietnam_stock_mcp/data/monitor_state.json
+.greennode.json
+.agentbase/
+.env
+.env.*
+credentials.json
+proper_credentials.json
+*credentials*.json
+*.pem
+*.key

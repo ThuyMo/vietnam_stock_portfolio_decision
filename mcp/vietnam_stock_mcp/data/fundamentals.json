@@ -1,0 +1,12 @@
+{
+  "FPT": {
+    "symbol": "FPT",
+    "data_mode": "offline_sample",
+    "revenue_growth_pct": 19.5,
+    "profit_growth_pct": 20.1,
+    "roe_pct": 27.0,
+    "pe": 23.8,
+    "pb": 5.4,
+    "valuation_note": "Quality sample profile, valuation is not cheap. Replace with live financial provider for production."
+  }
+}
